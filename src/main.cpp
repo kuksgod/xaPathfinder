@@ -6,16 +6,13 @@
 
 using namespace geode::prelude;
 
-constexpr std::array<float, 14> OFFSETS = { 8.f, 16.f, 24.f, 35.f, 50.f, 65.f, 80.f, 95.f, 110.f, 125.f, 140.f, 155.f, 170.f, 190.f };
-constexpr std::array<float, 5> DURATIONS = { 6.f, 14.f, 30.f, 95.f, 210.f };
+constexpr std::array<float, 12> OFFSETS = { 10.f, 20.f, 30.f, 45.f, 60.f, 75.f, 90.f, 105.f, 120.f, 135.f, 150.f, 170.f };
+constexpr std::array<float, 4> DURATIONS = { 6.f, 14.f, 28.f, 55.f };
 
 struct SmartJump {
     float crashX;
     size_t offsetIdx;
     size_t durIdx;
-    float saveX;
-    float saveY;
-    double saveYVel;
 
     float triggerX() const { return crashX - OFFSETS[offsetIdx]; }
     float holdDist() const { return DURATIONS[durIdx]; }
@@ -28,7 +25,7 @@ public:
     float releaseX = 0.f;
     bool holding = false;
     int levelId = -1;
-    int cooldownFrames = 0;
+    bool handlingCrash = false;
 
     static PathfinderBrain& get() {
         static PathfinderBrain instance;
@@ -43,11 +40,11 @@ public:
         nextIdx = 0;
         releaseX = 0.f;
         holding = false;
-        cooldownFrames = 0;
+        handlingCrash = false;
     }
 
     bool isValid(size_t idx) {
-        float minX = (idx == 0) ? 10.f : path[idx - 1].triggerX() + 4.f;
+        float minX = (idx == 0) ? 10.f : path[idx - 1].triggerX() + 6.f;
         return path[idx].triggerX() > minX;
     }
 
@@ -94,8 +91,8 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
     void onTogglePF(CCObject* sender) {
         auto& brain = PathfinderBrain::get();
         std::string current = brain.getMode();
-        std::string next = "Learn (Noclip)";
-        if (current == "Learn (Noclip)") next = "Playback";
+        std::string next = "Learn";
+        if (current == "Learn") next = "Playback";
         else if (current == "Playback") next = "Off";
 
         Mod::get()->setSettingValue<std::string>("mode", next);
@@ -108,7 +105,7 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
-        PathfinderBrain::get().holding = false;
+        this->releaseJump();
         PlayLayer::resetLevel();
         PathfinderBrain::get().resetRun();
     }
@@ -124,8 +121,9 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
         auto& brain = PathfinderBrain::get();
         std::string mode = brain.getMode();
 
-        if (mode == "Learn (Noclip)" && player == m_player1) {
-            if (brain.cooldownFrames > 0) return;
+        if (mode == "Learn" && player == m_player1) {
+            if (brain.handlingCrash) return;
+            brain.handlingCrash = true;
 
             this->releaseJump();
             float hitX = player->getPositionX();
@@ -133,14 +131,7 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
             if (!brain.path.empty() && hitX <= brain.path.back().crashX + 10.f) {
                 brain.tryNextCombination();
             } else {
-                brain.path.push_back({
-                    hitX,
-                    0,
-                    0,
-                    std::max(10.f, hitX - 210.f),
-                    player->getPositionY() + 25.f,
-                    0.0
-                });
+                brain.path.push_back({ hitX, 0, 0 });
                 while (brain.path.back().offsetIdx < OFFSETS.size() && !brain.isValid(brain.path.size() - 1)) {
                     brain.path.back().offsetIdx++;
                 }
@@ -150,18 +141,7 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
                 }
             }
 
-            if (!brain.path.empty()) {
-                const auto& targetJump = brain.path.back();
-                float backX = std::max(10.f, targetJump.triggerX() - 35.f);
-                player->setPosition({backX, targetJump.saveY});
-                player->m_yVelocity = targetJump.saveYVel;
-                brain.nextIdx = brain.path.size() - 1;
-            } else {
-                player->setPosition({10.f, player->getPositionY() + 30.f});
-                brain.nextIdx = 0;
-            }
-
-            brain.cooldownFrames = 8;
+            this->resetLevel();
             return;
         }
 
@@ -172,13 +152,8 @@ class $modify(PathfinderPlayLayer, PlayLayer) {
         auto& brain = PathfinderBrain::get();
         std::string mode = brain.getMode();
 
-        if (mode != "Off" && m_player1) {
+        if (mode != "Off" && m_player1 && !m_player1->m_isDead) {
             m_isTestMode = true;
-
-            if (brain.cooldownFrames > 0) {
-                brain.cooldownFrames--;
-            }
-
             float x = m_player1->getPositionX();
 
             if (brain.holding && x >= brain.releaseX) {

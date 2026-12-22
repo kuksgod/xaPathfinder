@@ -1,0 +1,17 @@
+{
+  "geode": "6.1.0",
+  "gd": { "android": "2.2091" },
+  "version": "v1.0.0",
+  "id": "lucas2102lu.xapathfinder",
+  "name": "xaPathfinder",
+  "developer": "lucas2102lu",
+  "description": "Bot inteligente com Noclip e suporte a spam rapido para aprender fases.",
+  "settings": {
+    "mode": {
+      "name": "Modo do Pathfinder",
+      "type": "string",
+      "default": "Off",
+      "one-of": ["Off", "Learn (Noclip)", "Playback"]
+    }
+  }
+}
